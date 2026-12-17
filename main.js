@@ -53,6 +53,26 @@ function updateHud() {
   ].join("\n");
 }
 
+// ----------------------------------------------------------------------------
+// Laboratory bench: the surface every experiment sits on
+// ----------------------------------------------------------------------------
+
+// ---------- Bench top and legs ----------
+const BENCH_TOP = 1.0; // height of the bench surface, used by the apparatus added later
+const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b6b4a });
+
+const benchTop = new THREE.Mesh(new THREE.BoxGeometry(8, 0.2, 4), woodMat);
+benchTop.position.y = BENCH_TOP - 0.1;
+scene.add(benchTop);
+
+for (const x of [-3.8, 3.8]) {
+  for (const z of [-1.8, 1.8]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.2, BENCH_TOP - 0.2, 0.2), woodMat);
+    leg.position.set(x, (BENCH_TOP - 0.2) / 2, z);
+    scene.add(leg);
+  }
+}
+
 // ---------- 7. Resize and loop ----------
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
