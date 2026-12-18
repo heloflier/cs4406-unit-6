@@ -73,6 +73,60 @@ for (const x of [-3.8, 3.8]) {
   }
 }
 
+// ----------------------------------------------------------------------------
+// 2a. Overlapping objects: a glass beaker holding liquid and a steel ball
+// ----------------------------------------------------------------------------
+
+// ---------- 2a.1 Materials ----------
+// Glass and liquid are transparent and do not write depth, so they never hide
+// what is behind them. renderOrder draws the liquid first, then the glass.
+const glassMat = new THREE.MeshStandardMaterial({
+  color: 0xdff1ff, roughness: 0.05, transparent: true, opacity: 0.22,
+  side: THREE.DoubleSide, depthWrite: false,
+});
+const liquidMat = new THREE.MeshStandardMaterial({
+  color: 0x2f7fd0, roughness: 0.1, transparent: true, opacity: 0.45, depthWrite: false,
+});
+const steelMat = new THREE.MeshStandardMaterial({ color: 0xaab4be, metalness: 0.5, roughness: 0.3 });
+
+// ---------- 2a.2 Beaker, liquid and ball ----------
+const BEAKER_R = 0.5;
+const BEAKER_H = 1.2;
+const LIQUID_H = 0.75;
+
+const beaker = new THREE.Group();
+beaker.position.set(-1.2, BENCH_TOP, 0.3);
+scene.add(beaker);
+
+const wall = new THREE.Mesh(new THREE.CylinderGeometry(BEAKER_R, BEAKER_R, BEAKER_H, 48, 1, true), glassMat);
+wall.position.y = BEAKER_H / 2;
+wall.renderOrder = 2;
+beaker.add(wall);
+
+const base = new THREE.Mesh(new THREE.CircleGeometry(BEAKER_R, 48), glassMat);
+base.rotation.x = -Math.PI / 2;
+base.position.y = 0.01;
+base.renderOrder = 2;
+beaker.add(base);
+
+const rim = new THREE.Mesh(new THREE.TorusGeometry(BEAKER_R, 0.025, 8, 48), glassMat);
+rim.rotation.x = Math.PI / 2;
+rim.position.y = BEAKER_H;
+rim.renderOrder = 2;
+beaker.add(rim);
+
+const liquid = new THREE.Mesh(
+  new THREE.CylinderGeometry(BEAKER_R - 0.03, BEAKER_R - 0.03, LIQUID_H, 48),
+  liquidMat
+);
+liquid.position.y = 0.02 + LIQUID_H / 2;
+liquid.renderOrder = 1;
+beaker.add(liquid);
+
+const ball = new THREE.Mesh(new THREE.SphereGeometry(0.22, 48, 32), steelMat);
+ball.position.y = 0.02 + 0.22; // resting on the bottom, inside the liquid
+beaker.add(ball);
+
 // ---------- 7. Resize and loop ----------
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
