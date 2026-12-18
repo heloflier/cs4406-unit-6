@@ -137,7 +137,7 @@ beaker.add(ball);
 const views = {
   Digit1: { name: "overview", position: [4, 3, 6], target: [0, 1.3, 0] },
   Digit2: { name: "beaker", position: [-0.6, 1.9, 2.6], target: [-1.2, 1.55, 0.3] },
-  Digit3: { name: "depth test", position: [2.0, 2.0, 4.6], target: [2.0, 1.45, 0] },
+  Digit3: { name: "depth test", position: [1.6, 2.0, 4.6], target: [1.6, 1.45, 0] },
 };
 
 addEventListener("keydown", (e) => {
@@ -191,6 +191,95 @@ addEventListener("keydown", (e) => {
 });
 
 hudLines.push(() => "D: depth test " + (state.depthTest ? "ON" : "OFF (draw order decides)"));
+
+// ----------------------------------------------------------------------------
+// 2c. Hidden surface removal: depth buffer view and the painter's algorithm
+// ----------------------------------------------------------------------------
+
+// ---------- 2c.1 Two boards that cross each other ----------
+// Each board is in front of the other along one half of its length, so no
+// single drawing order can show both correctly.
+const boardA = new THREE.Mesh(
+  new THREE.BoxGeometry(1.6, 0.8, 0.04),
+  new THREE.MeshStandardMaterial({ color: 0xe8a33a })
+);
+const boardB = new THREE.Mesh(
+  new THREE.BoxGeometry(0.04, 0.76, 1.6),
+  new THREE.MeshStandardMaterial({ color: 0x2aa6a0 })
+);
+boardA.position.set(0.1, BENCH_TOP + 0.4, -0.3);
+boardB.position.set(0.1, BENCH_TOP + 0.38, -0.3);
+boardA.rotation.y = boardB.rotation.y = Math.PI / 4; // turn the pair so both boards are seen at an angle
+scene.add(boardA, boardB);
+
+// ---------- 2c.2 Depth buffer view (key V) ----------
+const SKY = 0x9cc9ee;
+const depthMat = new THREE.MeshDepthMaterial(); // each pixel shows its stored depth: near = white, far = dark
+const view2c = { depthView: false, painter: false };
+
+function setDepthView(on) {
+  view2c.depthView = on;
+  if (on) setPainter(false);
+  scene.overrideMaterial = on ? depthMat : null;
+  scene.background = new THREE.Color(on ? 0x000000 : SKY);
+  camera.near = on ? 2 : 0.1; // a tighter range spreads the grays across the scene
+  camera.far = on ? 10 : 100;
+  camera.updateProjectionMatrix();
+  // transparent glass does not write depth, so it is left out of this view
+  scene.traverse((o) => {
+    if (o.isMesh && o.material.transparent) o.visible = !on;
+  });
+}
+
+// ---------- 2c.3 Painter's algorithm (key P) ----------
+// Depth test and depth writes are switched off, and the objects are drawn
+// farthest first by sorting renderOrder on the distance to the camera.
+const savedMat = new Map(); // material -> its original depth settings (several meshes can share one material)
+const savedOrder = new Map(); // mesh -> its original renderOrder
+const tmp = new THREE.Vector3();
+
+function setPainter(on) {
+  if (on === view2c.painter) return;
+  view2c.painter = on;
+  if (on) {
+    setDepthView(false);
+    scene.traverse((o) => {
+      if (!o.isMesh) return;
+      savedOrder.set(o, o.renderOrder);
+      if (!savedMat.has(o.material)) {
+        savedMat.set(o.material, { test: o.material.depthTest, write: o.material.depthWrite });
+      }
+    });
+    for (const m of savedMat.keys()) m.depthWrite = false;
+  } else {
+    for (const [m, s] of savedMat) {
+      m.depthTest = s.test;
+      m.depthWrite = s.write;
+    }
+    for (const [o, order] of savedOrder) o.renderOrder = order;
+    savedMat.clear();
+    savedOrder.clear();
+    for (const o of depthObjects) o.material.depthTest = state.depthTest;
+  }
+}
+
+scene.onBeforeRender = () => {
+  if (!view2c.painter) return;
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    o.getWorldPosition(tmp);
+    o.renderOrder = -tmp.distanceTo(camera.position); // far = small number = drawn first
+    o.material.depthTest = false;
+  });
+};
+
+addEventListener("keydown", (e) => {
+  if (e.code === "KeyV") setDepthView(!view2c.depthView);
+  if (e.code === "KeyP") setPainter(!view2c.painter);
+});
+
+hudLines.push(() => "V: depth buffer view " + (view2c.depthView ? "ON" : "OFF"));
+hudLines.push(() => "P: painter's algorithm " + (view2c.painter ? "ON (no depth test)" : "OFF"));
 
 // ---------- 7. Resize and loop ----------
 addEventListener("resize", () => {
