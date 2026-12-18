@@ -42,15 +42,17 @@ const floor = new THREE.Mesh(
 floor.rotation.x = -Math.PI / 2;
 scene.add(floor);
 
-// ---------- 6. Text box ----------
+// ---------- Text box ----------
 const hud = document.getElementById("hud");
 
+// Each step adds its own lines to the text box with hudLines.push(...)
+const hudLines = [
+  () => "Virtual Laboratory",
+  () => "Triangles: " + renderer.info.render.triangles + "   Draw calls: " + renderer.info.render.calls,
+];
+
 function updateHud() {
-  const info = renderer.info.render;
-  hud.textContent = [
-    "Virtual Laboratory",
-    "Triangles: " + info.triangles + "   Draw calls: " + info.calls,
-  ].join("\n");
+  hud.textContent = hudLines.map((line) => line()).join("\n");
 }
 
 // ----------------------------------------------------------------------------
@@ -126,6 +128,69 @@ beaker.add(liquid);
 const ball = new THREE.Mesh(new THREE.SphereGeometry(0.22, 48, 32), steelMat);
 ball.position.y = 0.02 + 0.22; // resting on the bottom, inside the liquid
 beaker.add(ball);
+
+// ----------------------------------------------------------------------------
+// Camera views: fixed viewpoints so paired screenshots line up
+// ----------------------------------------------------------------------------
+
+// ---------- Views and keys ----------
+const views = {
+  Digit1: { name: "overview", position: [4, 3, 6], target: [0, 1.3, 0] },
+  Digit2: { name: "beaker", position: [-0.6, 1.9, 2.6], target: [-1.2, 1.55, 0.3] },
+  Digit3: { name: "depth test", position: [2.0, 2.0, 4.6], target: [2.0, 1.45, 0] },
+};
+
+addEventListener("keydown", (e) => {
+  const v = views[e.code];
+  if (!v) return;
+  camera.position.set(...v.position);
+  controls.target.set(...v.target);
+  controls.update();
+});
+
+hudLines.push(() => "Views: " + Object.entries(views).map(([k, v]) => k.slice(5) + " " + v.name).join("   "));
+
+// ----------------------------------------------------------------------------
+// 2b. Depth testing: three objects at different distances from the camera
+// ----------------------------------------------------------------------------
+
+// ---------- 2b.1 Front, middle and back objects ----------
+const front = new THREE.Mesh(
+  new THREE.BoxGeometry(0.7, 0.7, 0.7),
+  new THREE.MeshStandardMaterial({ color: 0xd04a3a })
+);
+front.position.set(1.5, BENCH_TOP + 0.35, 1.0);
+
+const middle = new THREE.Mesh(
+  new THREE.SphereGeometry(0.42, 48, 32),
+  new THREE.MeshStandardMaterial({ color: 0x3fa34d })
+);
+middle.position.set(2.0, BENCH_TOP + 0.42, 0.1);
+
+const back = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.2, 0.4, 1.2, 48),
+  new THREE.MeshStandardMaterial({ color: 0x3a6fd0 })
+);
+back.position.set(2.5, BENCH_TOP + 0.6, -0.8);
+
+// Drawn nearest first: the worst order for a renderer without a depth test
+front.renderOrder = 1;
+middle.renderOrder = 2;
+back.renderOrder = 3;
+
+const depthObjects = [front, middle, back];
+scene.add(...depthObjects);
+
+// ---------- 2b.2 Depth test switch (key D) ----------
+const state = { depthTest: true };
+
+addEventListener("keydown", (e) => {
+  if (e.code !== "KeyD") return;
+  state.depthTest = !state.depthTest;
+  for (const o of depthObjects) o.material.depthTest = state.depthTest;
+});
+
+hudLines.push(() => "D: depth test " + (state.depthTest ? "ON" : "OFF (draw order decides)"));
 
 // ---------- 7. Resize and loop ----------
 addEventListener("resize", () => {
