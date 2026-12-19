@@ -17,16 +17,29 @@ scene.background = new THREE.Color(0x9cc9ee);
 const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 100);
 camera.position.set(4, 3, 6);
 
-// ---------- 2. Renderer: draws the scene into a <canvas> inside #app ----------
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(1); // one canvas pixel per screen pixel, so jagged edges stay visible later
-renderer.setSize(innerWidth, innerHeight);
-document.getElementById("app").appendChild(renderer.domElement);
+// ---------- Renderer and orbit controls ----------
+// Antialiasing can only be chosen when a renderer is created, so the app
+// rebuilds the renderer and its controls whenever the setting is switched.
+let renderer, controls;
 
-// ---------- 3. Orbit controls ----------
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, 1.3, 0);
-controls.update();
+function buildRenderer(antialias) {
+  if (renderer) {
+    renderer.forceContextLoss(); // free the old WebGL context
+    renderer.dispose();
+    renderer.domElement.remove();
+  }
+  renderer = new THREE.WebGLRenderer({ antialias });
+  renderer.setPixelRatio(1); // one canvas pixel per screen pixel, so jagged edges stay visible
+  renderer.setSize(innerWidth, innerHeight);
+  document.getElementById("app").appendChild(renderer.domElement);
+
+  const target = controls ? controls.target.clone() : new THREE.Vector3(0, 1.3, 0);
+  if (controls) controls.dispose();
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.target.copy(target);
+  controls.update();
+}
+buildRenderer(true);
 
 // ---------- 4. Lights ----------
 scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 0.8));
@@ -280,6 +293,52 @@ addEventListener("keydown", (e) => {
 
 hudLines.push(() => "V: depth buffer view " + (view2c.depthView ? "ON" : "OFF"));
 hudLines.push(() => "P: painter's algorithm " + (view2c.painter ? "ON (no depth test)" : "OFF"));
+
+// ----------------------------------------------------------------------------
+// 3a / 3b. Antialiasing: a ring stand with thin parts, and a switch for the setting
+// ----------------------------------------------------------------------------
+
+// ---------- 3a.1 Ring stand: thin rods and a wire ring show jagged edges ----------
+const standMat = new THREE.MeshStandardMaterial({ color: 0x2b323a, metalness: 0.3, roughness: 0.5 });
+const ringStand = new THREE.Group();
+ringStand.position.set(-2.8, BENCH_TOP, -1.0);
+scene.add(ringStand);
+
+const standBase = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.05, 0.4), standMat);
+standBase.position.y = 0.025;
+
+const standRod = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.7, 12), standMat);
+standRod.position.y = 0.05 + 0.85;
+
+const standArm = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.45, 8), standMat);
+standArm.rotation.z = Math.PI / 2;
+standArm.position.set(0.225, 1.4, 0);
+
+const standBrace = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.96, 8), standMat);
+standBrace.rotation.z = -0.487; // diagonal support from the rod up to the arm
+standBrace.position.set(0.225, 0.975, 0);
+
+const standRing = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.012, 6, 64), standMat);
+standRing.rotation.x = Math.PI / 2;
+standRing.position.set(0.85, 1.4, 0);
+
+ringStand.add(standBase, standRod, standArm, standBrace, standRing);
+
+views.Digit4 = { name: "antialiasing", position: [-3.3, 3.0, 2.0], target: [-2.4, 2.2, -1.0] };
+
+// ---------- 3b.1 Antialiasing switch (key A) ----------
+const aa = { on: true };
+
+addEventListener("keydown", (e) => {
+  if (e.code !== "KeyA") return;
+  aa.on = !aa.on;
+  buildRenderer(aa.on);
+});
+
+hudLines.push(() => {
+  const gl = renderer.getContext();
+  return "A: antialiasing " + (aa.on ? "ON" : "OFF") + " (" + gl.getParameter(gl.SAMPLES) + " samples)";
+});
 
 // ---------- 7. Resize and loop ----------
 addEventListener("resize", () => {
