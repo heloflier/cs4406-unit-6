@@ -330,7 +330,7 @@ views.Digit4 = { name: "antialiasing", position: [-3.3, 3.0, 2.0], target: [-2.4
 const aa = { on: true };
 
 addEventListener("keydown", (e) => {
-  if (e.code !== "KeyA") return;
+  if (e.code !== "KeyA" || bench.phase) return; // locked while the benchmark run
   aa.on = !aa.on;
   buildRenderer(aa.on);
 });
@@ -338,6 +338,115 @@ addEventListener("keydown", (e) => {
 hudLines.push(() => {
   const gl = renderer.getContext();
   return "A: antialiasing " + (aa.on ? "ON" : "OFF") + " (" + gl.getParameter(gl.SAMPLES) + " samples)";
+});
+
+// ----------------------------------------------------------------------------
+// 3c. Animated scene: a helicopter rotor, and a render-time benchmark
+// ----------------------------------------------------------------------------
+
+// ---------- 3c.1 Rotor on a simplified transmission block ----------
+const rotorMat = new THREE.MeshStandardMaterial({ color: 0x3a4048, metalness: 0.6, roughness: 0.4 });
+const bladeMat = new THREE.MeshStandardMaterial({ color: 0xd9dde2, metalness: 0.2, roughness: 0.5 });
+const rotorStand = new THREE.Group();
+rotorStand.position.set(-2.8, BENCH_TOP, 0.8);
+scene.add(rotorStand);
+
+const gearbox = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.3, 0.5), rotorMat);
+gearbox.position.y = 0.15;
+
+const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 16), rotorMat);
+mast.position.y = 0.3 + 0.25;
+
+const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.08, 16), rotorMat);
+hub.position.y = 0.84;
+
+// The rotor head spins as one group; four blades, 90 degrees apart
+const rotor = new THREE.Group();
+rotor.position.y = 0.88;
+for (let i = 0; i < 4; i++) {
+  const arm = new THREE.Group();
+  arm.rotation.y = (i * Math.PI) / 2;
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.015, 0.14), bladeMat);
+  blade.position.x = 0.12 + 0.5;
+  blade.rotation.x = 0.1; // slight blade pitch
+  arm.add(blade);
+  rotor.add(arm);
+}
+rotorStand.add(gearbox, mast, hub, rotor);
+
+const ROTOR_SPEED = 2.0; // radians per second, independent of the frame rate
+const clock = new THREE.Clock();
+
+views.Digit5 = { name: "rotor", position: [-1.3, 3.1, 2.9], target: [-2.8, 1.2, 0.8] };
+
+// ---------- 3c.2 Render-time benchmark (key B): AA on and off, alternating over several rounds ----------
+// Plain frame time is capped by the screen refresh rate, so the benchmark times
+// render() plus a one-pixel readback, which makes the CPU wait until the GPU is done.
+// Each sample is a batch of renders with one wait at the end: the browser's clock
+// is coarse, so timing a single 1 ms render would be mostly rounding error.
+// Alternating the two settings cancels drift (GPU clock ramp-up, heat), and the
+// median ignores the occasional slow batch.
+const WARMUP = 20; // frames ignored after each renderer rebuild
+const SAMPLES = 60; // batches recorded per setting in each round
+const BATCH = 10; // renders per batch
+const ROUNDS = 5;
+const bench = { phase: null, frames: 0, round: 0, restore: true, times: { on: [], off: [] }, result: {} };
+const pixel = new Uint8Array(4);
+
+function median(list) {
+  const sorted = [...list].sort((x, y) => x - y);
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
+function beginPhase(on) {
+  aa.on = on;
+  buildRenderer(on);
+  bench.phase = on ? "on" : "off";
+  bench.frames = 0;
+}
+
+function startBenchmark() {
+  bench.restore = aa.on;
+  bench.times = { on: [], off: [] };
+  bench.result = {};
+  bench.round = 0;
+  camera.position.set(...views.Digit1.position); // same camera for every run
+  controls.target.set(...views.Digit1.target);
+  controls.update();
+  beginPhase(true);
+}
+
+function timedRender() {
+  const gl = renderer.getContext();
+  const t0 = performance.now();
+  for (let i = 0; i < BATCH; i++) renderer.render(scene, camera);
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); // forces the GPU to finish
+  const ms = (performance.now() - t0) / BATCH;
+
+  bench.frames++;
+  if (bench.frames > WARMUP) bench.times[bench.phase].push(ms);
+  if (bench.frames < WARMUP + SAMPLES) return;
+
+  if (bench.phase === "on") return beginPhase(false);
+  bench.round++;
+  if (bench.round < ROUNDS) return beginPhase(true);
+
+  bench.result = { on: median(bench.times.on), off: median(bench.times.off) };
+  bench.phase = null;
+  aa.on = bench.restore;
+  buildRenderer(aa.on);
+}
+
+addEventListener("keydown", (e) => {
+  if (e.code === "KeyB" && !bench.phase) startBenchmark();
+});
+
+hudLines.push(() => {
+  const r = bench.result;
+  if (bench.phase) return "Benchmark round " + (bench.round + 1) + "/" + ROUNDS + ", AA " + bench.phase.toUpperCase();
+  if (r.on === undefined) return "B: run render-time benchmark";
+  const extra = ((r.on / r.off - 1) * 100).toFixed(0);
+  return "Median render ms/frame: AA ON " + r.on.toFixed(2) + " | AA OFF " + r.off.toFixed(2) + "\nAA cost: " + (extra > 0 ? "+" : "") + extra + "%";
 });
 
 // ---------- 7. Resize and loop ----------
@@ -349,8 +458,11 @@ addEventListener("resize", () => {
 
 function animate() {
   requestAnimationFrame(animate);
+  rotor.rotation.y += ROTOR_SPEED * clock.getDelta();
   controls.update();
-  renderer.render(scene, camera);
+  if (bench.phase) timedRender();
+  else renderer.render(scene, camera);
   updateHud();
 }
+
 animate();
